@@ -1,0 +1,419 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ComplaintStatus {
+  submitted
+  under_review
+  approved
+  assigned
+  in_progress
+  resolved
+  rejected
+}
+
+enum ComplaintPriority {
+  low
+  medium
+  high
+  critical
+}
+
+enum MediaType {
+  evidence
+  resolution_proof
+}
+
+enum NotificationType {
+  submission
+  verification
+  approved
+  assignment
+  in_progress
+  resolution
+  info_request
+}
+
+model Role {
+  id          Int              @id @default(autoincrement())
+  name        String           @unique @db.VarChar(32)
+  description String           @default("")
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          Int              @id @default(autoincrement())
+  code        String           @unique @db.VarChar(64)
+  description String           @default("")
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       Int @map("role_id")
+  permissionId Int @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                  String    @id @default(uuid()) @db.Uuid
+  email               String    @unique @db.VarChar(255)
+  passwordHash        String    @map("password_hash")
+  fullName            String    @map("full_name") @db.VarChar(120)
+  roleId              Int       @map("role_id")
+  isActive            Boolean   @default(true) @map("is_active")
+  mustChangePassword  Boolean   @default(false) @map("must_change_password")
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until")
+  lastLoginAt         DateTime? @map("last_login_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  role                Role                     @relation(fields: [roleId], references: [id])
+  sessions            Session[]
+  citizenProfile      CitizenProfile?
+  officerProfile      OfficerProfile?
+  reportedComplaints  Complaint[]              @relation("ReporterComplaints")
+  assignedComplaints  Complaint[]              @relation("AssignedOfficerComplaints")
+  statusChanges       ComplaintStatusHistory[]
+  remarks             ComplaintRemark[]
+  upvotes             ComplaintUpvote[]
+  notifications       Notification[]
+  uploadedMedia       ComplaintMedia[]
+  correctedAiItems    AiPrediction[]           @relation("AiCorrectedBy")
+  auditLogs           AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(128)
+  ipAddress String?   @map("ip_address") @db.VarChar(64)
+  userAgent String?   @map("user_agent")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model CitizenProfile {
+  userId        String   @id @map("user_id") @db.Uuid
+  phone         String?  @db.VarChar(24)
+  preferredLang String   @default("en") @map("preferred_lang") @db.Char(2)
+  wardId        Int?     @map("ward_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ward Ward? @relation(fields: [wardId], references: [id], onDelete: SetNull)
+
+  @@map("citizen_profiles")
+}
+
+model Department {
+  id       Int     @id @default(autoincrement())
+  code     String  @unique @db.VarChar(32)
+  nameEn   String  @unique @map("name_en") @db.VarChar(120)
+  nameKn   String? @map("name_kn") @db.VarChar(120)
+  isActive Boolean @default(true) @map("is_active")
+
+  categories Category[]
+  officers   OfficerProfile[]
+  complaints Complaint[]
+
+  @@map("departments")
+}
+
+model OfficerProfile {
+  userId       String  @id @map("user_id") @db.Uuid
+  departmentId Int     @map("department_id")
+  designation  String  @default("Municipal Engineer") @db.VarChar(120)
+  employeeCode String? @unique @map("employee_code") @db.VarChar(40)
+  assignedZone String? @map("assigned_zone") @db.VarChar(80)
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id])
+
+  @@map("officer_profiles")
+}
+
+model Ward {
+  id                  Int     @id @default(autoincrement())
+  wardNumber          Int     @unique @map("ward_number")
+  wardName            String  @map("ward_name") @db.VarChar(120)
+  zone                String  @db.VarChar(80)
+  delimitationVersion String  @default("BBMP-198-ref") @map("delimitation_version") @db.VarChar(40)
+  centerLat           Float?  @map("center_lat")
+  centerLng           Float?  @map("center_lng")
+  boundaryGeoJson     Json?   @map("boundary_geojson")
+  baselineTotal       Int     @default(0) @map("baseline_total")
+  baselineResolved    Int     @default(0) @map("baseline_resolved")
+  baselineAvgDays     Float   @default(2.0) @map("baseline_avg_days")
+
+  citizenProfiles CitizenProfile[]
+  complaints      Complaint[]
+
+  @@map("wards")
+}
+
+model Category {
+  id                  Int               @id @db.SmallInt
+  nameEn              String            @map("name_en") @db.VarChar(120)
+  nameKn              String            @map("name_kn") @db.VarChar(120)
+  icon                String            @db.VarChar(40)
+  color               String            @db.VarChar(16)
+  defaultPriority     ComplaintPriority @map("default_priority")
+  defaultDepartmentId Int               @map("default_department_id")
+
+  defaultDepartment Department  @relation(fields: [defaultDepartmentId], references: [id])
+  complaints        Complaint[]
+
+  @@map("categories")
+}
+
+model TrackingCounter {
+  year      Int @id
+  lastValue Int @default(0) @map("last_value")
+
+  @@map("tracking_counters")
+}
+
+model Complaint {
+  id                String            @id @default(uuid()) @db.Uuid
+  trackingCode      String            @unique @map("tracking_code") @db.VarChar(32)
+  title             String            @db.VarChar(180)
+  description       String
+  detectedLang      String?           @map("detected_lang") @db.VarChar(16)
+  categoryId        Int               @map("category_id") @db.SmallInt
+  departmentId      Int?              @map("department_id")
+  assignedOfficerId String?           @map("assigned_officer_id") @db.Uuid
+  departmentOfficer String?           @map("department_officer") @db.VarChar(160)
+  reporterUserId    String?           @map("reporter_user_id") @db.Uuid
+  wardId            Int?              @map("ward_id")
+  wardLabel         String            @map("ward_label") @db.VarChar(160)
+  zone              String            @db.VarChar(80)
+  address           String
+  lat               Float
+  lng               Float
+  status            ComplaintStatus   @default(submitted)
+  priority          ComplaintPriority @default(medium)
+  rejectionReason   String?           @map("rejection_reason")
+  duplicateOfId     String?           @map("duplicate_of_id") @db.Uuid
+  upvoteCount       Int               @default(0) @map("upvote_count")
+  feedbackRating    Int?              @map("feedback_rating") @db.SmallInt
+  feedbackComment   String?           @map("feedback_comment")
+  textEmbedding     Json?             @map("text_embedding")
+  isFlaggedSpam     Boolean           @default(false) @map("is_flagged_spam")
+  aiConfidence      Float?            @map("ai_confidence")
+  aiDetectedCat     String?           @map("ai_detected_category") @db.VarChar(120)
+  aiSeverity        Int?              @map("ai_severity") @db.SmallInt
+  aiHazardTags      Json?             @map("ai_hazard_tags")
+  aiSummary         String?           @map("ai_summary")
+  submittedAt       DateTime          @default(now()) @map("submitted_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+  approvedAt        DateTime?         @map("approved_at")
+  resolvedAt        DateTime?         @map("resolved_at")
+  deletedAt         DateTime?         @map("deleted_at")
+
+  category        Category                 @relation(fields: [categoryId], references: [id])
+  department      Department?              @relation(fields: [departmentId], references: [id])
+  assignedOfficer User?                    @relation("AssignedOfficerComplaints", fields: [assignedOfficerId], references: [id], onDelete: SetNull)
+  reporter        User?                    @relation("ReporterComplaints", fields: [reporterUserId], references: [id], onDelete: SetNull)
+  ward            Ward?                    @relation(fields: [wardId], references: [id], onDelete: SetNull)
+  duplicateOf     Complaint?               @relation("ComplaintDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates      Complaint[]              @relation("ComplaintDuplicates")
+  contact         ComplaintContact?
+  media           ComplaintMedia[]
+  statusHistory   ComplaintStatusHistory[]
+  remarks         ComplaintRemark[]
+  upvotes         ComplaintUpvote[]
+  notifications   Notification[]
+  aiPredictions   AiPrediction[]
+
+  @@index([status, priority])
+  @@index([wardId])
+  @@index([departmentId])
+  @@index([submittedAt(sort: Desc)])
+  @@index([lat, lng])
+  @@map("complaints")
+}
+
+// STRICTLY PRIVATE: Never included in public API queries
+model ComplaintContact {
+  complaintId    String   @id @map("complaint_id") @db.Uuid
+  citizenName    String?  @map("citizen_name") @db.VarChar(120)
+  citizenPhone   String?  @map("citizen_phone") @db.VarChar(24)
+  citizenEmail      String?  @map("citizen_email") @db.VarChar(255)
+  reporterIpHash    String?  @map("reporter_ip_hash") @db.VarChar(64)
+  feedbackTokenHash String?  @map("feedback_token_hash") @db.VarChar(64)
+  consentGiven      Boolean  @default(true) @map("consent_given")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  @@map("complaint_contacts")
+}
+
+model ComplaintMedia {
+  id               String    @id @default(uuid()) @db.Uuid
+  complaintId      String?   @map("complaint_id") @db.Uuid
+  mediaType        MediaType @default(evidence) @map("media_type")
+  storageKey       String?   @unique @map("storage_key")
+  externalUrl      String?   @map("external_url")
+  mimeType         String    @map("mime_type") @db.VarChar(48)
+  fileSizeBytes    Int       @default(0) @map("file_size_bytes")
+  widthPx          Int?      @map("width_px")
+  heightPx         Int?      @map("height_px")
+  sha256Hash       String?   @map("sha256_hash") @db.VarChar(64)
+  perceptualHash   String?   @map("perceptual_hash") @db.VarChar(64)
+  uploadedByUserId String?   @map("uploaded_by_user_id") @db.Uuid
+  isPublic         Boolean   @default(true) @map("is_public")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  complaint     Complaint?     @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  uploadedBy    User?          @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+  aiPredictions AiPrediction[]
+
+  @@index([complaintId])
+  @@index([sha256Hash])
+  @@index([perceptualHash])
+  @@map("complaint_media")
+}
+
+model ComplaintStatusHistory {
+  id              String           @id @default(uuid()) @db.Uuid
+  complaintId     String           @map("complaint_id") @db.Uuid
+  fromStatus      ComplaintStatus? @map("from_status")
+  toStatus        ComplaintStatus  @map("to_status")
+  changedByUserId String?          @map("changed_by_user_id") @db.Uuid
+  reason          String?
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  changedBy User?     @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([complaintId, createdAt])
+  @@map("complaint_status_history")
+}
+
+model ComplaintRemark {
+  id           String   @id @default(uuid()) @db.Uuid
+  complaintId  String   @map("complaint_id") @db.Uuid
+  authorUserId String?  @map("author_user_id") @db.Uuid
+  body         String
+  isPublic     Boolean  @default(true) @map("is_public")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  author    User?     @relation(fields: [authorUserId], references: [id], onDelete: SetNull)
+
+  @@index([complaintId, createdAt])
+  @@map("complaint_remarks")
+}
+
+model ComplaintUpvote {
+  id             String   @id @default(uuid()) @db.Uuid
+  complaintId    String   @map("complaint_id") @db.Uuid
+  userId         String?  @map("user_id") @db.Uuid
+  voterTokenHash String?  @map("voter_token_hash") @db.VarChar(64)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([complaintId, userId])
+  @@unique([complaintId, voterTokenHash])
+  @@map("complaint_upvotes")
+}
+
+model Notification {
+  id              String           @id @default(uuid()) @db.Uuid
+  complaintId     String           @map("complaint_id") @db.Uuid
+  recipientUserId String?          @map("recipient_user_id") @db.Uuid
+  type            NotificationType
+  titleEn         String           @map("title_en")
+  titleKn         String           @map("title_kn")
+  messageEn       String           @map("message_en")
+  messageKn       String           @map("message_kn")
+  isRead          Boolean          @default(false) @map("is_read")
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  recipient User?     @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@index([recipientUserId, isRead, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model AiPrediction {
+  id                String    @id @default(uuid()) @db.Uuid
+  complaintId       String?   @map("complaint_id") @db.Uuid
+  mediaId           String?   @map("media_id") @db.Uuid
+  task              String    @db.VarChar(32)
+  modelName         String    @map("model_name") @db.VarChar(120)
+  modelVersion      String    @default("1.0") @map("model_version") @db.VarChar(40)
+  predictedLabel    String    @map("predicted_label") @db.VarChar(120)
+  confidence        Float
+  rawScores         Json?     @map("raw_scores")
+  isOverridden      Boolean   @default(false) @map("is_overridden")
+  correctedLabel    String?   @map("corrected_label") @db.VarChar(120)
+  correctedByUserId String?   @map("corrected_by_user_id") @db.Uuid
+  correctedAt       DateTime? @map("corrected_at")
+  latencyMs         Int       @default(0) @map("latency_ms")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  complaint   Complaint?      @relation(fields: [complaintId], references: [id], onDelete: SetNull)
+  media       ComplaintMedia? @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  correctedBy User?           @relation("AiCorrectedBy", fields: [correctedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([complaintId, task])
+  @@index([isOverridden])
+  @@map("ai_predictions")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String   @db.VarChar(64)
+  entityType  String   @map("entity_type") @db.VarChar(48)
+  entityId    String   @map("entity_id") @db.VarChar(120)
+  oldValue    Json?    @map("old_value")
+  newValue    Json?    @map("new_value")
+  ipAddress   String?  @map("ip_address") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+model GeocodeCache {
+  coordKey  String   @id @map("coord_key") @db.VarChar(32)
+  address   String
+  provider  String   @default("nominatim") @db.VarChar(32)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("geocode_cache")
+}

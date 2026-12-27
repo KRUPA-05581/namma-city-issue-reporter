@@ -1,0 +1,31 @@
+node_modules/
+dist/
+server/dist/
+server/node_modules/
+server/uploads/
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+ai-service/.env
+ai-service/.env.*
+!ai-service/.env.example
+ai-service/__pycache__/
+ai-service/.venv/
+backups/
+*.log
+*.pem
+*.key
+*.crt
+*.dump
+*.bak
+*.sql.gz
+*.gpg
+*.age
+# Python cache
+__pycache__/
+*.py[cod]
+#Local VS Code settings
+.vscode/

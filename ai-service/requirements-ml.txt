@@ -1,0 +1,8 @@
+# Optional local ML model dependencies (100% free & open-source, CPU supported)
+# Models loaded only when ENABLE_TRANSFORMERS=true:
+# - google/siglip2-base-patch16-224 (Apache 2.0)
+# - intfloat/multilingual-e5-small (MIT)
+torch>=2.5.0
+transformers>=4.49.0
+sentence-transformers>=3.3.0
+safetensors>=0.4.5

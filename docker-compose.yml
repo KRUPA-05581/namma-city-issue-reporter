@@ -1,0 +1,88 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-namma_city}
+      POSTGRES_USER: ${POSTGRES_USER:-namma_city}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in root .env before starting Docker Compose}
+    ports:
+      # Bind only to loopback so PostgreSQL is never exposed directly to external networks
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-namma_city} -d ${POSTGRES_DB:-namma_city}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ai-service:
+    build:
+      context: ./ai-service
+      args:
+        # Set INSTALL_ML=true to install local open-source SigLIP 2 & multilingual-e5-small
+        INSTALL_ML: ${INSTALL_ML:-false}
+    restart: unless-stopped
+    environment:
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:?Set a strong random AI_INTERNAL_TOKEN in root .env before starting Docker Compose}
+      ENABLE_TRANSFORMERS: ${ENABLE_TRANSFORMERS:-false}
+      SIGLIP_MODEL: google/siglip2-base-patch16-224
+      E5_MODEL: intfloat/multilingual-e5-small
+    volumes:
+      - hf_cache:/home/appuser/.cache/huggingface
+    expose:
+      - "8000"
+
+  api:
+    build:
+      context: ./server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      ai-service:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-namma_city}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-namma_city}?schema=public
+      COOKIE_SECURE: "${COOKIE_SECURE:-true}"
+      UPLOAD_DIR: /app/uploads
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:?AI_INTERNAL_TOKEN is required}
+      NOMINATIM_ENABLED: ${NOMINATIM_ENABLED:-true}
+      NOMINATIM_USER_AGENT: ${NOMINATIM_USER_AGENT:-NammaCityIssueReporter/1.0 (local-development)}
+      USE_POSTGIS: ${USE_POSTGIS:-false}
+      VOTER_SALT: ${VOTER_SALT:?Set a random VOTER_SALT (>= 16 chars) in root .env before starting Docker Compose}
+    volumes:
+      - uploads_data:/app/uploads
+    ports:
+      - "127.0.0.1:4000:4000"
+    command: >
+      sh -c "npx prisma db push && npm run db:seed && npm run start"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      # Use HTTP_PORT=80 and HTTPS_PORT=443 in production for Let's Encrypt; use HTTP_PORT=3000 for local Docker dev
+      - "${HTTP_PORT:-3000}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  uploads_data:
+  hf_cache:
+  caddy_data:
+  caddy_config:
