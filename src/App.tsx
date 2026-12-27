@@ -17,6 +17,7 @@ export const App: React.FC = () => {
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [totalComplaints, setTotalComplaints] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
+  const [dataVersion, setDataVersion] = useState(0);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [wards, setWards] = useState<WardStat[]>([]);
   const [departments, setDepartments] = useState<DepartmentStat[]>([]);
@@ -47,6 +48,7 @@ export const App: React.FC = () => {
       setComplaints(pageData.items);
       setTotalComplaints(pageData.total);
       setCurrentPage(1);
+      setDataVersion((v) => v + 1);
       setNotifications(notifs);
       setWards(analytics.wards);
       setDepartments(analytics.departments);
@@ -65,6 +67,42 @@ export const App: React.FC = () => {
   useEffect(() => {
     void refreshData();
   }, [refreshData]);
+
+  // Search and filter on the server too, so matches beyond the loaded pages are found
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q && categoryFilter === 'all' && statusFilter === 'all' && sortBy === 'newest') return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        // Capped at 5 pages (500 results) to keep one search bounded
+        for (let page = 1; page <= 5; page++) {
+          const data = await api.listComplaintsPage({
+            q,
+            categoryId: categoryFilter,
+            status: statusFilter,
+            sort: sortBy,
+            page,
+            limit: 100,
+          });
+          if (cancelled) return;
+          setComplaints((prev) => {
+            const seen = new Set(prev.map((c) => c.id));
+            return [...prev, ...data.items.filter((c) => !seen.has(c.id))];
+          });
+          if (page * 100 >= data.total) break;
+        }
+      } catch (err) {
+        if (!cancelled) setApiError(err instanceof Error ? err.message : 'Search failed.');
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, categoryFilter, statusFilter, sortBy, dataVersion]);
 
   const handleLanguageChange = (newLang: 'en' | 'kn') => {
     setLanguage(newLang);
@@ -313,13 +351,13 @@ export const App: React.FC = () => {
                         />
                       ))}
                     </div>
-                    {totalComplaints > complaints.length && (
+                    {currentPage * 100 < totalComplaints && (
                       <div className="text-center pt-2">
                         <button
                           onClick={() => void handleLoadMore()}
                           className="px-5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-700 shadow-sm"
                         >
-                          Load more ({complaints.length} of {totalComplaints})
+                          Load more
                         </button>
                       </div>
                     )}

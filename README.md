@@ -35,7 +35,7 @@
 docker compose up --build
 
 # 2. Provision the first admin account securely (no default passwords exist)
-docker compose exec api npm run create-admin
+docker compose exec api node dist/scripts/createAdmin.js
 ```
 
 Open:

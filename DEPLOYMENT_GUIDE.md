@@ -97,7 +97,7 @@ printf "VOTER_SALT=%s\n" "$(openssl rand -hex 32)"
    ```
 2. **Create the first Admin account securely (interactive, no default password):**
    ```bash
-   docker compose run --rm api npm run create-admin
+   docker compose run --rm api node dist/scripts/createAdmin.js
    ```
 3. **Take an initial encrypted backup** (see Section 4) **before** changing role permissions.
 4. **Generate a unique hex password for `namma_city_app`** (distinct from `POSTGRES_PASSWORD`):

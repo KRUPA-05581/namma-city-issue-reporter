@@ -2,7 +2,7 @@
 # Usage:
 #   1. Run schema migrations/seeds/admin creation with owner credentials:
 #        docker compose run --rm api sh -c "npx prisma db push && npm run db:seed"
-#        docker compose run --rm api npm run create-admin
+#        docker compose run --rm api node dist/scripts/createAdmin.js
 #   2. Apply server/prisma/db-security.sql to create least-privilege `namma_city_app`.
 #   3. Start production runtime with this override so `api` never runs as DB owner:
 #        docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
